@@ -88,7 +88,8 @@
     let timerReset = null;
     let html5QrCode = null;
     let camaraEncendida = false;
-    let modoCamara = "environment";
+    let listaCamaras = [];
+    let indiceCamara = 0;
     let ultimoTokenLeido = '';
     let tiempoUltimaLectura = 0;
 
@@ -123,30 +124,47 @@
       } catch (e) {}
     }
 
+    function iniciarConId(cameraId, btn, btnGirar) {
+      html5QrCode = new Html5Qrcode("reader");
+      html5QrCode.start(
+        cameraId,
+        { fps: 12, qrbox: { width: 210, height: 210 } },
+        (decodedText) => {
+          const codigo = decodedText.trim().toUpperCase();
+          const ahora = Date.now();
+          if (codigo === ultimoTokenLeido && (ahora - tiempoUltimaLectura) < 3500) return;
+          ultimoTokenLeido = codigo;
+          tiempoUltimaLectura = ahora;
+          procesarLectura(codigo, 'Cámara');
+        },
+        () => {}
+      ).then(() => {
+        camaraEncendida = true;
+        btn.innerText = '⏹️ Apagar Cámara';
+        btn.classList.add('activa');
+        if (listaCamaras.length > 1) btnGirar.style.display = 'block';
+      }).catch((err) => {
+        alert('No se pudo iniciar esta cámara. Cierra otras apps que usen la cámara e intenta de nuevo.\n' + err);
+      });
+    }
+
     function alternarCamara() {
       const btn = document.getElementById('btnCamara');
       const btnGirar = document.getElementById('btnGirar');
+
       if (!camaraEncendida) {
-        html5QrCode = new Html5Qrcode("reader");
-        html5QrCode.start(
-          { facingMode: modoCamara },
-          { fps: 12, qrbox: { width: 210, height: 210 } },
-          (decodedText) => {
-            const codigo = decodedText.trim().toUpperCase();
-            const ahora = Date.now();
-            if (codigo === ultimoTokenLeido && (ahora - tiempoUltimaLectura) < 3500) return;
-            ultimoTokenLeido = codigo;
-            tiempoUltimaLectura = ahora;
-            procesarLectura(codigo, 'Cámara');
-          },
-          () => {}
-        ).then(() => {
-          camaraEncendida = true;
-          btn.innerText = '⏹️ Apagar Cámara';
-          btn.classList.add('activa');
-          btnGirar.style.display = 'block';
-        }).catch((err) => {
-          alert('No se pudo acceder a la cámara.\n' + err);
+        Html5Qrcode.getCameras().then(devices => {
+          if (!devices || devices.length === 0) {
+            alert('No se detectaron cámaras en este dispositivo.');
+            return;
+          }
+          listaCamaras = devices;
+          // Busca automáticamente la cámara trasera (back / rear / environment)
+          const idxTrasera = devices.findIndex(d => /back|rear|trasera|environment/i.test(d.label));
+          indiceCamara = idxTrasera !== -1 ? idxTrasera : devices.length - 1;
+          iniciarConId(listaCamaras[indiceCamara].id, btn, btnGirar);
+        }).catch(err => {
+          alert('Permiso de cámara denegado o ocupado:\n' + err);
         });
       } else {
         html5QrCode.stop().then(() => {
@@ -159,11 +177,13 @@
     }
 
     function girarCamara() {
-      if (!camaraEncendida) return;
+      if (!camaraEncendida || listaCamaras.length < 2) return;
+      const btn = document.getElementById('btnCamara');
+      const btnGirar = document.getElementById('btnGirar');
       html5QrCode.stop().then(() => {
         camaraEncendida = false;
-        modoCamara = (modoCamara === "environment") ? "user" : "environment";
-        alternarCamara();
+        indiceCamara = (indiceCamara + 1) % listaCamaras.length;
+        iniciarConId(listaCamaras[indiceCamara].id, btn, btnGirar);
       });
     }
 
