@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiosco QR Híbrido - Asistencia Escolar</title>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; min-height: 100vh; }
+    header { background: #1e293b; padding: 12px 25px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #334155; flex-wrap: wrap; gap: 10px; }
+    .titulo { font-size: 1.2rem; font-weight: 700; color: #38bdf8; }
+    .reloj { font-size: 1.7rem; font-weight: 800; font-variant-numeric: tabular-nums; color: #facc15; }
+    .estado-sync { font-size: 0.85rem; padding: 6px 12px; border-radius: 20px; background: #065f46; color: #6ee7b7; font-weight: 600; }
+    .estado-sync.pendiente { background: #92400e; color: #fde68a; }
+    main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 25px; padding: 20px; transition: background 0.3s; flex-wrap: wrap; }
+    main.puntual { background: #064e3b; }
+    main.tardanza { background: #78350f; }
+    main.alerta { background: #7f1d1d; }
+    main.salida { background: #1e3a8a; }
+    .panel-camara { width: 100%; max-width: 340px; background: #1e293b; border-radius: 16px; padding: 15px; border: 2px solid #334155; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    #reader { width: 100%; border-radius: 10px; overflow: hidden; background: #000; min-height: 240px; }
+    .btn-cam { margin-top: 10px; width: 100%; background: #334155; color: #f8fafc; border: 1px solid #475569; padding: 10px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    .btn-cam.activa { background: #0284c7; color: white; border-color: #38bdf8; }
+    .panel-derecho { flex: 1; min-width: 290px; max-width: 700px; display: flex; flex-direction: column; gap: 18px; }
+    #inputQR { width: 100%; padding: 15px; font-size: 1.2rem; text-align: center; border-radius: 12px; border: 3px solid #38bdf8; background: #1e293b; color: white; outline: none; letter-spacing: 2px; }
+    .tarjeta { background: rgba(15, 23, 42, 0.88); border-radius: 20px; padding: 25px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.1); }
+    .badge-estado { display: inline-block; padding: 10px 24px; border-radius: 50px; font-size: 1.3rem; font-weight: 800; margin-bottom: 12px; text-transform: uppercase; }
+    .bg-espera { background: #334155; color: #cbd5e1; }
+    .bg-puntual { background: #10b981; color: #022c22; }
+    .bg-tardanza { background: #f59e0b; color: #271502; }
+    .bg-alerta { background: #ef4444; color: white; }
+    .bg-salida { background: #3b82f6; color: white; }
+    .nombre-alumno { font-size: 1.8rem; font-weight: 800; margin: 8px 0; line-height: 1.2; }
+    .detalle-alumno { font-size: 1.1rem; color: #94a3b8; margin-bottom: 8px; }
+    .hora-marca { font-size: 1.25rem; font-weight: 700; color: #38bdf8; }
+    footer { background: #1e293b; padding: 12px 25px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #334155; flex-wrap: wrap; gap: 10px; position: relative; }
+    .buscador-manual { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 260px; }
+    #inputManual { flex: 1; padding: 9px 14px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 1rem; }
+    button { padding: 9px 16px; border-radius: 8px; border: none; background: #38bdf8; color: #0f172a; font-weight: 700; cursor: pointer; font-size: 0.95rem; }
+    #listaResultados { position: absolute; bottom: 55px; left: 25px; background: #1e293b; border: 1px solid #475569; border-radius: 8px; width: 90%; max-width: 450px; max-height: 220px; overflow-y: auto; display: none; z-index: 100; }
+    .item-manual { padding: 10px 15px; border-bottom: 1px solid #334155; cursor: pointer; display: flex; justify-content: space-between; }
+    .item-manual:hover { background: #334155; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="titulo">🏫 CONTROL DE ASISTENCIA QR</div>
+    <div class="reloj" id="reloj">00:00:00</div>
+    <div class="estado-sync" id="estadoSync">⏳ Cargando padrón...</div>
+  </header>
+
+  <main id="panelPrincipal">
+    <div class="panel-camara">
+      <div id="reader"></div>
+      <button id="btnCamara" class="btn-cam" onclick="alternarCamara()">📷 Encender Cámara</button>
+      <button id="btnGirar" class="btn-cam" style="display:none; margin-top:6px;" onclick="girarCamara()">🔄 Cambiar Cámara (Frontal / Trasera)</button>
+    </div>
+
+    <div class="panel-derecho">
+      <input type="text" id="inputQR" placeholder="Lector USB activo o acerque QR..." autocomplete="off">
+      <div class="tarjeta">
+        <div class="badge-estado bg-espera" id="badgeEstado">LISTO PARA ESCANEAR</div>
+        <div class="nombre-alumno" id="nombreAlumno">Esperando estudiante...</div>
+        <div class="detalle-alumno" id="detalleAlumno">Use el lector USB o encienda la cámara</div>
+        <div class="hora-marca" id="horaMarca"></div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="buscador-manual">
+      <span>¿Sin carnet?</span>
+      <input type="text" id="inputManual" placeholder="Escriba apellido o DNI...">
+      <div id="listaResultados"></div>
+    </div>
+    <div>
+      <button onclick="cargarPadron()">🔄 Actualizar Padrón</button>
+    </div>
+  </footer>
+
+  <script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby-WlNtCfxR1dJCyi0crT9KDTzvQEbzzVrI2dKjAwJYip_RimuASDSQVCEX_yyyFgWA/exec";
+
+    let baseAlumnos = {};
+    let configTurnos = {};
+    let colaPendiente = JSON.parse(localStorage.getItem('colaAsistencia') || '[]');
+    let timerReset = null;
+    let html5QrCode = null;
+    let camaraEncendida = false;
+    let modoCamara = "environment";
+    let ultimoTokenLeido = '';
+    let tiempoUltimaLectura = 0;
+
+    setInterval(() => {
+      document.getElementById('reloj').innerText = new Date().toLocaleTimeString('es-PE', { hour12: false });
+    }, 1000);
+
+    const inputQR = document.getElementById('inputQR');
+    const inputManual = document.getElementById('inputManual');
+
+    function tocarSonido(tipo) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+        if (tipo === 'ok') {
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          osc.start(); osc.stop(ctx.currentTime + 0.25);
+        } else if (tipo === 'tardanza') {
+          osc.frequency.setValueAtTime(520, ctx.currentTime);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          osc.start(); osc.stop(ctx.currentTime + 0.35);
+        } else {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, ctx.currentTime);
+          gain.gain.setValueAtTime(0.4, ctx.currentTime);
+          osc.start(); osc.stop(ctx.currentTime + 0.5);
+        }
+      } catch (e) {}
+    }
+
+    function alternarCamara() {
+      const btn = document.getElementById('btnCamara');
+      const btnGirar = document.getElementById('btnGirar');
+      if (!camaraEncendida) {
+        html5QrCode = new Html5Qrcode("reader");
+        html5QrCode.start(
+          { facingMode: modoCamara },
+          { fps: 12, qrbox: { width: 210, height: 210 } },
+          (decodedText) => {
+            const codigo = decodedText.trim().toUpperCase();
+            const ahora = Date.now();
+            if (codigo === ultimoTokenLeido && (ahora - tiempoUltimaLectura) < 3500) return;
+            ultimoTokenLeido = codigo;
+            tiempoUltimaLectura = ahora;
+            procesarLectura(codigo, 'Cámara');
+          },
+          () => {}
+        ).then(() => {
+          camaraEncendida = true;
+          btn.innerText = '⏹️ Apagar Cámara';
+          btn.classList.add('activa');
+          btnGirar.style.display = 'block';
+        }).catch((err) => {
+          alert('No se pudo acceder a la cámara.\n' + err);
+        });
+      } else {
+        html5QrCode.stop().then(() => {
+          camaraEncendida = false;
+          btn.innerText = '📷 Encender Cámara';
+          btn.classList.remove('activa');
+          btnGirar.style.display = 'none';
+        });
+      }
+    }
+
+    function girarCamara() {
+      if (!camaraEncendida) return;
+      html5QrCode.stop().then(() => {
+        camaraEncendida = false;
+        modoCamara = (modoCamara === "environment") ? "user" : "environment";
+        alternarCamara();
+      });
+    }
+
+    function cargarPadron() {
+      document.getElementById('estadoSync').innerText = '⏳ Sincronizando...';
+      fetch(SCRIPT_URL, {
+        method: 'POST',
+        body: JSON.stringify({ accion: 'obtenerDatos' })
+      })
+      .then(r => r.json())
+      .then(res => {
+        if (res.ok) {
+          baseAlumnos = res.data.alumnos;
+          configTurnos = res.data.turnos;
+          localStorage.setItem('cacheAlumnos', JSON.stringify(baseAlumnos));
+          localStorage.setItem('cacheTurnos', JSON.stringify(configTurnos));
+        }
+        actualizarIndicadorSync();
+      })
+      .catch(() => {
+        baseAlumnos = JSON.parse(localStorage.getItem('cacheAlumnos') || '{}');
+        configTurnos = JSON.parse(localStorage.getItem('cacheTurnos') || '{}');
+        actualizarIndicadorSync();
+      });
+    }
+
+    function actualizarIndicadorSync() {
+      const el = document.getElementById('estadoSync');
+      const total = Object.keys(baseAlumnos).length;
+      if (colaPendiente.length > 0) {
+        el.className = 'estado-sync pendiente';
+        el.innerText = `⚠️ ${colaPendiente.length} en cola | ${total} alumnos`;
+      } else {
+        el.className = 'estado-sync';
+        el.innerText = `✅ En línea (${total} alumnos)`;
+      }
+    }
+
+    inputQR.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        const codigo = inputQR.value.trim().toUpperCase();
+        inputQR.value = '';
+        if (codigo) {
+          ultimoTokenLeido = codigo;
+          tiempoUltimaLectura = Date.now();
+          procesarLectura(codigo, 'Lector USB');
+        }
+      }
+    });
+
+    function procesarLectura(token, origen) {
+      const alumno = baseAlumnos[token];
+      if (!alumno) {
+        mostrarPantalla('alerta', 'CÓDIGO NO VÁLIDO', 'QR no registrado o alumno inactivo', token, 'error');
+        return;
+      }
+      const ahora = new Date();
+      const hhmm = ahora.toTimeString().substring(0, 5);
+      const horaTexto = ahora.toLocaleTimeString('es-PE', { hour12: false });
+      const regla = configTurnos[alumno.turno];
+      let estado = 'PUNTUAL', estilo = 'puntual', sonido = 'ok';
+
+      if (regla) {
+        if (hhmm >= regla.inicioSalida) {
+          estado = 'SALIDA REGISTRADA'; estilo = 'salida';
+        } else if (hhmm < regla.inicioIngreso || hhmm > regla.limiteTardanza) {
+          estado = `FUERA DE TURNO (${alumno.turno})`; estilo = 'alerta'; sonido = 'error';
+        } else if (hhmm > regla.limitePuntual) {
+          estado = 'TARDANZA'; estilo = 'tardanza'; sonido = 'tardanza';
+        }
+      }
+
+      mostrarPantalla(estilo, estado, alumno.nombre, `${alumno.grado} "${alumno.seccion}" - ${alumno.nivel} | Turno: ${alumno.turno}`, sonido, horaTexto);
+
+      colaPendiente.push({
+        id: alumno.id, nombre: alumno.nombre, nivel: alumno.nivel,
+        grado: alumno.grado, seccion: alumno.seccion, turno: alumno.turno,
+        estadoEntrada: estado, observacion: origen
+      });
+      localStorage.setItem('colaAsistencia', JSON.stringify(colaPendiente));
+      actualizarIndicadorSync();
+      procesarCola();
+    }
+
+    function procesarCola() {
+      if (colaPendiente.length === 0) return;
+      const item = colaPendiente[0];
+      fetch(SCRIPT_URL, {
+        method: 'POST',
+        body: JSON.stringify({ accion: 'registrar', datos: item })
+      })
+      .then(r => r.json())
+      .then(res => {
+        if (res.ok) {
+          colaPendiente.shift();
+          localStorage.setItem('colaAsistencia', JSON.stringify(colaPendiente));
+          actualizarIndicadorSync();
+          if (colaPendiente.length > 0) procesarCola();
+        }
+      })
+      .catch(() => actualizarIndicadorSync());
+    }
+    setInterval(procesarCola, 15000);
+
+    function mostrarPantalla(estilo, badge, nombre, detalle, sonido, hora = '') {
+      clearTimeout(timerReset);
+      tocarSonido(sonido);
+      const main = document.getElementById('panelPrincipal');
+      const bEl = document.getElementById('badgeEstado');
+      main.className = estilo;
+      bEl.className = 'badge-estado bg-' + estilo;
+      bEl.innerText = badge;
+      document.getElementById('nombreAlumno').innerText = nombre;
+      document.getElementById('detalleAlumno').innerText = detalle;
+      document.getElementById('horaMarca').innerText = hora ? 'Hora registrada: ' + hora : '';
+      timerReset = setTimeout(() => {
+        main.className = '';
+        bEl.className = 'badge-estado bg-espera';
+        bEl.innerText = 'LISTO PARA ESCANEAR';
+        document.getElementById('nombreAlumno').innerText = 'Esperando estudiante...';
+        document.getElementById('detalleAlumno').innerText = 'Use el lector USB o encienda la cámara';
+        document.getElementById('horaMarca').innerText = '';
+      }, 3000);
+    }
+
+    inputManual.addEventListener('input', () => {
+      const q = inputManual.value.trim().toUpperCase();
+      const lista = document.getElementById('listaResultados');
+      if (q.length < 3) { lista.style.display = 'none'; return; }
+      lista.innerHTML = '';
+      let encontrados = 0;
+      for (const [token, al] of Object.entries(baseAlumnos)) {
+        if (al.nombre.toUpperCase().includes(q) || al.id.includes(q)) {
+          const div = document.createElement('div');
+          div.className = 'item-manual';
+          div.innerHTML = `<span><b>${al.nombre}</b></span><span>${al.grado} ${al.seccion}</span>`;
+          div.onclick = () => {
+            lista.style.display = 'none';
+            inputManual.value = '';
+            procesarLectura(token, 'Registro manual sin carnet');
+          };
+          lista.appendChild(div);
+          encontrados++;
+          if (encontrados >= 8) break;
+        }
+      }
+      lista.style.display = encontrados > 0 ? 'block' : 'none';
+    });
+
+    cargarPadron();
+  </script>
+</body>
+</html>
