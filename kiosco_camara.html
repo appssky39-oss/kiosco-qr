@@ -85,6 +85,7 @@
     let baseAlumnos = {};
     let configTurnos = {};
     let colaPendiente = JSON.parse(localStorage.getItem('colaAsistencia') || '[]');
+    let enviandoCola = false;
     let timerReset = null;
     let html5QrCode = null;
     let camaraEncendida = false;
@@ -143,6 +144,7 @@
         btn.innerText = '⏹️ Apagar Cámara';
         btn.classList.add('activa');
         if (listaCamaras.length > 1) btnGirar.style.display = 'block';
+        inputQR.focus();
       }).catch((err) => {
         alert('No se pudo iniciar esta cámara. Cierra otras apps que usen la cámara e intenta de nuevo.\n' + err);
       });
@@ -159,25 +161,25 @@
             return;
           }
           listaCamaras = devices;
-          // Busca automáticamente la cámara trasera (back / rear / environment)
           const idxTrasera = devices.findIndex(d => /back|rear|trasera|environment/i.test(d.label));
           indiceCamara = idxTrasera !== -1 ? idxTrasera : devices.length - 1;
           iniciarConId(listaCamaras[indiceCamara].id, btn, btnGirar);
         }).catch(err => {
           alert('Permiso de cámara denegado o ocupado:\n' + err);
         });
-      } else {
+      } else if (html5QrCode) {
         html5QrCode.stop().then(() => {
           camaraEncendida = false;
           btn.innerText = '📷 Encender Cámara';
           btn.classList.remove('activa');
           btnGirar.style.display = 'none';
+          inputQR.focus();
         });
       }
     }
 
     function girarCamara() {
-      if (!camaraEncendida || listaCamaras.length < 2) return;
+      if (!camaraEncendida || listaCamaras.length < 2 || !html5QrCode) return;
       const btn = document.getElementById('btnCamara');
       const btnGirar = document.getElementById('btnGirar');
       html5QrCode.stop().then(() => {
@@ -191,17 +193,20 @@
       document.getElementById('estadoSync').innerText = '⏳ Sincronizando...';
       fetch(SCRIPT_URL, {
         method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ accion: 'obtenerDatos' })
       })
       .then(r => r.json())
       .then(res => {
-        if (res.ok) {
-          baseAlumnos = res.data.alumnos;
-          configTurnos = res.data.turnos;
+        if (res.ok && res.data) {
+          baseAlumnos = res.data.alumnos || {};
+          configTurnos = res.data.turnos || {};
           localStorage.setItem('cacheAlumnos', JSON.stringify(baseAlumnos));
           localStorage.setItem('cacheTurnos', JSON.stringify(configTurnos));
         }
         actualizarIndicadorSync();
+        if (colaPendiente.length > 0) procesarCola();
       })
       .catch(() => {
         baseAlumnos = JSON.parse(localStorage.getItem('cacheAlumnos') || '{}');
@@ -259,9 +264,15 @@
       mostrarPantalla(estilo, estado, alumno.nombre, `${alumno.grado} "${alumno.seccion}" - ${alumno.nivel} | Turno: ${alumno.turno}`, sonido, horaTexto);
 
       colaPendiente.push({
-        id: alumno.id, nombre: alumno.nombre, nivel: alumno.nivel,
-        grado: alumno.grado, seccion: alumno.seccion, turno: alumno.turno,
-        estadoEntrada: estado, observacion: origen
+        id: alumno.id,
+        nombre: alumno.nombre,
+        nivel: alumno.nivel,
+        grado: alumno.grado,
+        seccion: alumno.seccion,
+        turno: alumno.turno,
+        especialidad: alumno.especialidad || '',
+        estadoEntrada: estado,
+        observacion: origen
       });
       localStorage.setItem('colaAsistencia', JSON.stringify(colaPendiente));
       actualizarIndicadorSync();
@@ -269,22 +280,32 @@
     }
 
     function procesarCola() {
-      if (colaPendiente.length === 0) return;
+      if (enviandoCola || colaPendiente.length === 0) return;
+      enviandoCola = true;
       const item = colaPendiente[0];
+
       fetch(SCRIPT_URL, {
         method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ accion: 'registrar', datos: item })
       })
       .then(r => r.json())
       .then(res => {
+        enviandoCola = false;
         if (res.ok) {
           colaPendiente.shift();
           localStorage.setItem('colaAsistencia', JSON.stringify(colaPendiente));
           actualizarIndicadorSync();
           if (colaPendiente.length > 0) procesarCola();
+        } else {
+          actualizarIndicadorSync();
         }
       })
-      .catch(() => actualizarIndicadorSync());
+      .catch(() => {
+        enviandoCola = false;
+        actualizarIndicadorSync();
+      });
     }
     setInterval(procesarCola, 15000);
 
@@ -323,6 +344,7 @@
           div.onclick = () => {
             lista.style.display = 'none';
             inputManual.value = '';
+            inputQR.focus();
             procesarLectura(token, 'Registro manual sin carnet');
           };
           lista.appendChild(div);
